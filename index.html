@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D ASCII Christmas Tree + Snow & Music</title>
+<style>
+  body {
+    margin: 0;
+    background: #030408;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+  }
+  #sound-hint {
+    position: fixed;
+    bottom: 18px;
+    color: rgba(255, 255, 255, 0.7);
+    font-family: monospace;
+    font-size: 13px;
+    background: rgba(255, 255, 255, 0.08);
+    padding: 7px 14px;
+    border-radius: 20px;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="sound-hint">🔊 Нажми на экран для музыки</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('sound-hint');
+
+let W, H, cols, rows;
+const charW = 8;
+const charH = 12;
+const CHARS = " .:-=+*#%@";
+
+function resize() {
+  W = canvas.width = Math.min(window.innerWidth, 850);
+  H = canvas.height = Math.min(window.innerHeight, 850);
+  cols = Math.floor(W / charW);
+  rows = Math.floor(H / charH);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- ВСТРОЕННЫЙ СИНТЕЗАТОР НОВОГОДНЕЙ МЕЛОДИИ (Jingle Bells) ---
+let audioCtx = null;
+let isPlaying = false;
+let noteTimer = null;
+let noteIndex = 0;
+
+// Частоты нот и длительность (в долях)
+const melody = [
+  [659.25, 0.25], [659.25, 0.25], [659.25, 0.5],
+  [659.25, 0.25], [659.25, 0.25], [659.25, 0.5],
+  [659.25, 0.25], [783.99, 0.25], [523.25, 0.35], [587.33, 0.15], [659.25, 0.8],
+  [0, 0.2],
+  [698.46, 0.25], [698.46, 0.25], [698.46, 0.35], [698.46, 0.15],
+  [698.46, 0.25], [659.25, 0.25], [659.25, 0.25], [659.25, 0.12], [659.25, 0.13],
+  [659.25, 0.25], [587.33, 0.25], [587.33, 0.25], [659.25, 0.25], [587.33, 0.5], [783.99, 0.5],
+  [0, 0.2],
+  [659.25, 0.25], [659.25, 0.25], [659.25, 0.5],
+  [659.25, 0.25], [659.25, 0.25], [659.25, 0.5],
+  [659.25, 0.25], [783.99, 0.25], [523.25, 0.35], [587.33, 0.15], [659.25, 0.8],
+  [0, 0.2],
+  [698.46, 0.25], [698.46, 0.25], [698.46, 0.35], [698.46, 0.15],
+  [698.46, 0.25], [659.25, 0.25], [659.25, 0.25], [659.25, 0.12], [659.25, 0.13],
+  [783.99, 0.25], [783.99, 0.25], [698.46, 0.25], [587.33, 0.25], [523.25, 0.9],
+  [0, 0.4]
+];
+
+function playNextNote() {
+  if (!isPlaying) return;
+  const [freq, dur] = melody[noteIndex % melody.length];
+  noteIndex++;
+
+  if (freq > 0) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle'; // Мягкий звук музыкальной шкатулки / колокольчика
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+    gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.16, audioCtx.currentTime + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur * 0.95);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  }
+
+  noteTimer = setTimeout(playNextNote, dur * 900);
+}
+
+function toggleMusic() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+
+  if (isPlaying) {
+    isPlaying = false;
+    clearTimeout(noteTimer);
+    hint.textContent = "🔇 Музыка на паузе (нажми, чтобы включить)";
+  } else {
+    isPlaying = true;
+    hint.textContent = "🎶 Играет музыка (нажми для паузы)";
+    playNextNote();
+  }
+}
+
+window.addEventListener('click', toggleMusic);
+
+// --- 3D СЦЕНА: ЁЛКА, ПОДАРКИ, ШАРЫ И СНЕГ ---
+const points = [];
+const stars = [];
+const snowflakes = [];
+
+// 1. Звездное небо
+for (let i = 0; i < 160; i++) {
+  stars.push({
+    x: Math.random(),
+    y: Math.random(),
+    phase: Math.random() * Math.PI * 2,
+    char: "."
+  });
+}
+
+// 2. Объемный 3D падающий снег
+for (let i = 0; i < 230; i++) {
+  snowflakes.push({
+    x: (Math.random() - 0.5) * 38,
+    y: Math.random() * 34 - 14,
+    z: (Math.random() - 0.5) * 38,
+    vy: 0.045 + Math.random() * 0.06,
+    phase: Math.random() * Math.PI * 2,
+    char: Math.random() > 0.35 ? "*" : "+"
+  });
+}
+
+// 3. Зеленая хвоя елки
+for (let i = 0; i < 2400; i++) {
+  const h = Math.random();
+  const tier = (h * 6) % 1;
+  const maxR = (h * 11.5 + 0.5) * (0.72 + 0.35 * tier);
+  const r = maxR * Math.sqrt(Math.random());
+  const a = Math.random() * Math.PI * 2;
+  points.push({
+    x: Math.cos(a) * r,
+    y: 12 - h * 22,
+    z: Math.sin(a) * r,
+    type: 'tree',
+    stage: 0.2 + h * 1.8
+  });
+}
+
+// 4. Снежный круг у основания
+for (let i = 0; i < 900; i++) {
+  const r = 4 + Math.sqrt(Math.random()) * 11.5;
+  const a = Math.random() * Math.PI * 2;
+  points.push({
+    x: Math.cos(a) * r,
+    y: -10.3 + (Math.random() - 0.5) * 0.4,
+    z: Math.sin(a) * r,
+    type: 'snow',
+    stage: 2.0 + (r / 15.5) * 0.9
+  });
+}
+
+// 5. Золотая звезда на макушке
+for (let i = 0; i < 140; i++) {
+  const a = (i / 140) * Math.PI * 2;
+  const spike = i % 2 === 0 ? 1.9 : 0.75;
+  const rad = Math.random() * spike;
+  points.push({
+    x: Math.cos(a + Math.PI / 2) * rad,
+    y: 13.3 + Math.sin(a + Math.PI / 2) * rad,
+    z: (Math.random() - 0.5) * 0.8,
+    type: 'star',
+    stage: 3.0
+  });
+}
+
+// 6. Красная спиральная гирлянда
+for (let i = 0; i < 420; i++) {
+  const h = i / 420;
+  const a = h * Math.PI * 9;
+  const tier = (h * 6) % 1;
+  const r = (h * 11.5 + 0.6) * (0.75 + 0.32 * tier) + 0.35;
+  points.push({
+    x: Math.cos(a) * r,
+    y: 11.8 - h * 21.5,
+    z: Math.sin(a) * r,
+    type: 'garland',
+    stage: 3.6 + h * 1.4
+  });
+}
+
+// 7. Подарки с лентами
+const giftConfigs = [
+  { x: 4.5, z: 7.5, w: 2.6, h: 2.2, d: 2.6, col:, rib:, st: 3.3 },
+  { x: 9.2, z: 3.5, w: 3.0, h: 2.4, d: 2.8, col:, rib:, st: 4.1 },
+  { x: -7.5, z: 6.2, w: 2.8, h: 2.5, d: 2.8, col:, rib:, st: 4.8 },
+  { x: -2.2, z: 9.5, w: 2.3, h: 1.9, d: 2.3, col:, rib:, st: 5.4 },
+  { x: 1.8, z: 9.6, w: 2.4, h: 2.1, d: 2.4, col:, rib:, st: 5.8 },
+  { x: -10.5, z: 1.0, w: 2.6, h: 2.1, d: 2.6, col:, rib:, st: 6.1 }
+];
+
+giftConfigs.forEach(g => {
+  const step = 0.35;
+  for (let dx = -g.w / 2; dx <= g.w / 2; dx += step) {
+    for (let dy = 0; dy <= g.h; dy += step) {
+      for (let dz = -g.d / 2; dz <= g.d / 2; dz += step) {
+        if (Math.abs(dx) < g.w / 2 - step && dy > step && dy < g.h - step && Math.abs(dz) < g.d / 2 - step) continue;
+        const isRibbon = Math.abs(dx) < 0.35 || Math.abs(dz) < 0.35 || dy > g.h - 0.25;
+        points.push({
+          x: g.x + dx,
+          y: -10.2 + dy,
+          z: g.z + dz,
+          type: 'gift',
+          rgb: isRibbon ? g.rib : g.col,
+          stage: g.st
+        });
+      }
+    }
+  }
+});
+
+// 8. Разноцветные елочные шары
+const ballColors = [,
+ ,
+ ,
+ ,
+  [70, 230, 130]
+];
+
+for (let b = 0; b < 55; b++) {
+  const h = 0.14 + Math.random() * 0.8;
+  const a = Math.random() * Math.PI * 2;
+  const tier = (h * 6) % 1;
+  const r = (h * 11.5 + 0.5) * (0.75 + 0.32 * tier) + 0.4;
+  const bx = Math.cos(a) * r;
+  const by = 12 - h * 22;
+  const bz = Math.sin(a) * r;
+  const col = ballColors[b % ballColors.length];
+  const st = 6.3 + (b / 55) * 2.2;
+
+  for (let p = 0; p < 16; p++) {
+    const u = Math.random() * Math.PI * 2;
+    const v = Math.acos(2 * Math.random() - 1);
+    const rad = 0.52;
+    points.push({
+      x: bx + rad * Math.sin(v) * Math.cos(u),
+      y: by + rad * Math.cos(v),
+      z: bz + rad * Math.sin(v) * Math.sin(u),
+      type: 'ornament',
+      rgb: col,
+      phase: b,
+      stage: st
+    });
+  }
+}
+
+let startTime = performance.now();
+
+function projectAndDraw(x, y, z, cosR, sinR, zBuf, cBuf, colBuf, customChar, customColor) {
+  const rx = x * cosR + z * sinR;
+  const rz = -x * sinR + z * cosR;
+
+  const tilt = 0.24;
+  const ty = y * Math.cos(tilt) - rz * Math.sin(tilt);
+  const tz = y * Math.sin(tilt) + rz * Math.cos(tilt);
+
+  const zCam = tz + 36;
+  if (zCam <= 5) return;
+
+  const scale = 26 / zCam;
+  const sx = Math.floor(cols / 2 + rx * scale * 1.55);
+  const sy = Math.floor(rows / 2 - (ty + 1.2) * scale);
+
+  if (sx >= 0 && sx < cols && sy >= 0 && sy < rows) {
+    const idx = sy * cols + sx;
+    if (-zCam > zBuf[idx]) {
+      zBuf[idx] = -zCam;
+      const depth = Math.max(0.25, Math.min(1, (50 - zCam) / 26));
+      if (customChar) {
+        cBuf[idx] = customChar;
+        const bright = Math.floor(165 * depth + 90);
+        colBuf[idx] = customColor || `rgb(${bright},${bright},255)`;
+      } else {
+        const charIdx = Math.floor(depth * (CHARS.length - 1));
+        cBuf[idx] = CHARS[charIdx];
+      }
+      return { idx, depth };
+    }
+  }
+  return null;
+}
+
+function render(now) {
+  const elapsed = (now - startTime) * 0.001;
+  const rotY = Math.sin(elapsed * 0.45) * 0.45;
+  const cosR = Math.cos(rotY);
+  const sinR = Math.sin(rotY);
+
+  const zBuf = new Float32Array(cols * rows).fill(-9999);
+  const cBuf = new Array(cols * rows).fill(null);
+  const colBuf = new Array(cols * rows).fill(null);
+
+  for (let i = 0; i < stars.length; i++) {
+    const s = stars[i];
+    const sx = Math.floor(s.x * cols);
+    const sy = Math.floor(s.y * rows);
+    const idx = sy * cols + sx;
+    const twinkle = Math.floor(110 + Math.sin(elapsed * 2.5 + s.phase) * 90);
+    zBuf[idx] = -9000;
+    cBuf[idx] = s.char;
+    colBuf[idx] = `rgb(${twinkle},${twinkle},${twinkle})`;
+  }
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (elapsed < p.stage) continue;
+
+    const hit = projectAndDraw(p.x, p.y, p.z, cosR, sinR, zBuf, cBuf, colBuf, null, null);
+    if (hit) {
+      const { idx, depth } = hit;
+      if (p.type === 'tree') {
